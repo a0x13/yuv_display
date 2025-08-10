@@ -146,6 +146,17 @@ public:
                 lable_.setPixmap(QPixmap::fromImage(qimg));
             }
         });
+
+        // 通道选择
+        QObject::connect(&convert_btn_, &QPushButton::clicked, [&]() {
+            int y = static_cast<int>(y_box_.isChecked());
+            int u = static_cast<int>(u_box_.isChecked());
+            int v = static_cast<int>(v_box_.isChecked());
+            spdlog::info("图片转换参数：{}, {}, {}", y, u, v);
+
+            QImage qimg = yuv_image_.to_qimage(y, u, v);
+            lable_.setPixmap(QPixmap::fromImage(qimg));
+        });
     }
 
 private:
