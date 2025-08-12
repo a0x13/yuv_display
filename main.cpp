@@ -8,11 +8,18 @@
 #include <QFileDialog>
 #include <QCheckBox>
 #include <QGroupBox>
+#include <QMetaObject>
+#include <QObject>
+#include <QCoreApplication>
 
 #include <string>
 #include <opencv2/opencv.hpp>
 #include <spdlog/spdlog.h>
+#include <thread>
+#include <filesystem>
+#include <future>
 
+bool is_video_file(const std::string &file_path);
 
 
 class YuvImage {
@@ -94,19 +101,26 @@ private:
     cv::Mat yuv_;
 };
 
-class MainWindow {
+class MainWindow : public QObject{
+    Q_OBJECT
 public:
     MainWindow() {
         set_layout();
         set_interact();
     }
 
+signals:
+    void frameReady(const QImage &frame);
+
+private:
     void set_layout() {
         window_.setWindowTitle("YUV Display");
         window_.resize(600, 400);
         window_.setLayout(&main_layout_);
 
         lable_.setWindowTitle("This is Lable");
+        lable_.setFixedSize(580, 350);
+        lable_.setScaledContents(true);
         chose_img_btn_.setText("chose image");
 
         yuv_group_.setTitle("yuv check");
@@ -130,20 +144,31 @@ public:
     }
 
     void set_interact() {
+        QObject::connect(this, &MainWindow::frameReady, this, [&](const QImage &qimg){
+            lable_.setPixmap(QPixmap::fromImage(qimg));
+        });
+
         // 图片选择
         QObject::connect(&chose_img_btn_, &QPushButton::clicked, [&]() {
             QString filePath = QFileDialog::getOpenFileName(
                 nullptr,
                 "chose picture",
-                "/mnt/c/Users/d0x13/Pictures",
-                "图片文件 (*.png *.jpg *.jpeg *.bmp);;所有文件 (*.*)"
+                "/mnt/c/Users/admin/Videos",
+                "视频文件 (*.mp4);;图片文件 (*.png *.jpg *.jpeg *.bmp);;所有文件 (*.*);;"
             );
 
             if (!filePath.isEmpty()) {
-                // QMessageBox::information(nullptr, "你选择的文件", filePath);
-                yuv_image_.read_image(filePath.toStdString());
-                QImage qimg = yuv_image_.to_qimage();
-                lable_.setPixmap(QPixmap::fromImage(qimg));
+                if (is_video_file(filePath.toStdString())) {
+                    // (void)std::async(std::launch::async, &MainWindow::video_play, this, filePath.toStdString());
+                    th_play = std::thread(&MainWindow::video_play, this, filePath.toStdString());
+                    th_play.detach();
+                    spdlog::info("{} 视频播放线程已创建", filePath.toStdString());
+                } else {
+                    // QMessageBox::information(nullptr, "你选择的文件", filePath);
+                    yuv_image_.read_image(filePath.toStdString());
+                    QImage qimg = yuv_image_.to_qimage();
+                    lable_.setPixmap(QPixmap::fromImage(qimg));
+                }
             }
         });
 
@@ -157,6 +182,21 @@ public:
             QImage qimg = yuv_image_.to_qimage(y, u, v);
             lable_.setPixmap(QPixmap::fromImage(qimg));
         });
+    }
+
+    void video_play(const std::string &video_path) {
+        spdlog::info("播放视频: {}", video_path);
+        cv::VideoCapture cap(video_path);
+        cv::Mat frame;
+
+        while (cap.read(frame)) {
+            QImage qimg(frame.data, frame.cols, frame.rows, frame.step, QImage::Format_BGR888);
+            // lable_.setPixmap(QPixmap::fromImage(qimg));
+            emit this->frameReady(qimg);
+            std::this_thread::sleep_for(std::chrono::milliseconds(35));
+        }
+
+        spdlog::info("{} 播放结束", video_path);
     }
 
 private:
@@ -174,6 +214,8 @@ private:
     QCheckBox v_box_;
 
     QPushButton convert_btn_;
+
+    std::thread th_play;
 };
 
 
@@ -186,3 +228,11 @@ int main(int argc, char *argv[])
     return app.exec();
 }
 
+bool is_video_file(const std::string &file_path)
+{
+    std::filesystem::path file = file_path;
+    return file.extension().string() == ".mp4";
+}
+
+
+#include "main.moc"
